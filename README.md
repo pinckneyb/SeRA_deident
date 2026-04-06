@@ -10,6 +10,7 @@ It is designed to avoid reinventing core components by combining mature librarie
 
 - `PyMuPDF` for PDF coordinate handling and irreversible redaction application.
 - `Microsoft Presidio` for PII detection.
+- `LM Studio` local LLM (optional) for second-pass contextual detection.
 - `OCRmyPDF` (optional) for scanned PDFs.
 - `FastAPI` for service endpoints.
 
@@ -27,9 +28,10 @@ Flow:
 2. If scanned/no text, run OCR (`OCRmyPDF`) if enabled.
 3. Extract per-page text plus word bounding boxes.
 4. Detect PII spans using Presidio.
-5. Map spans to boxes and apply PDF redactions.
-6. Extract text/key-value style fields from the redacted PDF.
-7. Return:
+5. Optionally run a local LLM second pass for additional spans.
+6. Merge/dedupe spans and apply true PDF redactions.
+7. Extract text/key-value style fields from the redacted PDF.
+8. Return:
    - Redacted PDF
    - De-identified extracted data
    - Redaction report
@@ -68,6 +70,21 @@ uvicorn pdf_deid.api:app --reload --host 0.0.0.0 --port 8000
 python -m pdf_deid.cli input.pdf --output-dir .\out
 ```
 
+### 6) Optional LM Studio second pass
+
+Run LM Studio server with an OpenAI-compatible endpoint, then:
+
+```powershell
+python -m pdf_deid.cli input.pdf `
+  --output-dir .\out `
+  --use-llm-second-pass `
+  --llm-endpoint http://127.0.0.1:1234/v1/chat/completions `
+  --llm-model gpt-oss-20b `
+  --llm-confidence-threshold 0.6
+```
+
+If the LLM call fails or returns malformed JSON, processing automatically falls back to Presidio-only.
+
 ## API usage
 
 `POST /process` (multipart/form-data):
@@ -77,6 +94,13 @@ python -m pdf_deid.cli input.pdf --output-dir .\out
 - `score_threshold`: default `0.45`
 - `force_ocr`: default `false`
 - `ocr_language`: default `eng`
+- `use_llm_second_pass`: default `false`
+- `llm_endpoint`: default `http://127.0.0.1:1234/v1/chat/completions`
+- `llm_model`: optional
+- `llm_api_key`: optional
+- `llm_timeout_sec`: default `45`
+- `llm_confidence_threshold`: default `0.6`
+- `llm_max_chars`: default `12000`
 - `include_pdf_base64`: default `false`
 
 Response includes:
@@ -85,6 +109,11 @@ Response includes:
 - `detections`
 - `extracted`
 - optionally `redacted_pdf_base64`
+
+`summary` now includes:
+- `presidio_detections`
+- `llm_second_pass_detections`
+- `llm_second_pass_enabled`
 
 ## CLI output
 
@@ -99,6 +128,7 @@ For input `input.pdf`, outputs under target directory:
 - Automated detection is probabilistic and can miss entities.
 - Always include a human QA step for sensitive or regulated workflows.
 - Add a redaction validation gate (for example, `x-ray`) before release.
+- For strict local privacy, keep LM Studio bound to localhost and disable outbound network at runtime.
 
 ## Next production steps
 

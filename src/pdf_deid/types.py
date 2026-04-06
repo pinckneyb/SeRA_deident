@@ -28,6 +28,7 @@ class PIISpan:
     end: int
     entity_type: str
     score: float
+    source: str = "presidio"
 
 
 @dataclass(slots=True)

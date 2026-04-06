@@ -1,4 +1,8 @@
-from pdf_deid.llm_second_pass import parse_llm_span_response
+from pdf_deid.llm_second_pass import (
+    extract_model_ids,
+    models_endpoint_from_chat_endpoint,
+    parse_llm_span_response,
+)
 
 
 def test_parse_llm_span_response_with_offsets() -> None:
@@ -32,3 +36,16 @@ def test_parse_llm_span_response_quote_fallback() -> None:
     assert len(findings) == 1
     assert findings[0].entity_type == "US_SSN"
     assert source[findings[0].start : findings[0].end] == "123-45-6789"
+
+
+def test_models_endpoint_resolution() -> None:
+    endpoint = "http://127.0.0.1:1234/v1/chat/completions"
+    assert models_endpoint_from_chat_endpoint(endpoint) == "http://127.0.0.1:1234/v1/models"
+
+    endpoint2 = "http://127.0.0.1:1234/api/v1/chat"
+    assert models_endpoint_from_chat_endpoint(endpoint2) == "http://127.0.0.1:1234/api/v1/models"
+
+
+def test_extract_model_ids() -> None:
+    payload = {"data": [{"id": "gpt-oss-20b"}, {"id": "qwen"}]}
+    assert extract_model_ids(payload) == ["gpt-oss-20b", "qwen"]

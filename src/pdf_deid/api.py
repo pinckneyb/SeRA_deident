@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 
+from .llm_second_pass import LLMSecondPassDetector, LLMSecondPassOptions
 from .pipeline import DeidentifyPipeline, ProcessOptions
 
 
@@ -12,6 +13,28 @@ pipeline = DeidentifyPipeline()
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+@app.get("/health/llm")
+def llm_health(
+    endpoint: str | None = Query(None),
+    model: str | None = Query(None),
+    api_key: str | None = Query(None),
+    timeout_sec: int | None = Query(None, ge=1, le=120),
+) -> dict:
+    opts = LLMSecondPassOptions.from_env()
+    opts.enabled = True
+    if endpoint:
+        opts.endpoint = endpoint
+    if model:
+        opts.model = model
+    if api_key:
+        opts.api_key = api_key
+    if timeout_sec:
+        opts.timeout_sec = timeout_sec
+
+    detector = LLMSecondPassDetector(options=opts)
+    return detector.check_health()
 
 
 @app.post("/process")

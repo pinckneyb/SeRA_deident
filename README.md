@@ -64,6 +64,12 @@ Install `ocrmypdf` and its system dependencies (Tesseract + Ghostscript).
 uvicorn pdf_deid.api:app --reload --host 0.0.0.0 --port 8000
 ```
 
+Check LM Studio connectivity:
+
+```powershell
+curl "http://127.0.0.1:8000/health/llm?endpoint=http://127.0.0.1:1234/v1/chat/completions&model=gpt-oss-20b"
+```
+
 ### 5) Run CLI
 
 ```powershell

@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 from urllib import error, request
+from urllib.parse import urlsplit, urlunsplit
 
 from .pii_engine import PIIFinding
 
@@ -161,6 +162,44 @@ class LLMSecondPassDetector:
         logger.warning("LLM response shape not recognized. Falling back to Presidio-only.")
         return None
 
+    def check_health(self) -> dict:
+        opts = self.options
+        models_endpoint = models_endpoint_from_chat_endpoint(opts.endpoint)
+        headers = {}
+        if opts.api_key:
+            headers["Authorization"] = f"Bearer {opts.api_key}"
+
+        try:
+            req = request.Request(models_endpoint, headers=headers, method="GET")
+            with request.urlopen(req, timeout=opts.timeout_sec) as resp:
+                body = resp.read().decode("utf-8", errors="replace")
+            data = json.loads(body)
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "ok": False,
+                "reachable": False,
+                "endpoint": opts.endpoint,
+                "models_endpoint": models_endpoint,
+                "requested_model": opts.model,
+                "model_available": False,
+                "error": str(exc),
+            }
+
+        model_ids = extract_model_ids(data)
+        model_available = True
+        if opts.model:
+            model_available = opts.model in model_ids
+
+        return {
+            "ok": model_available,
+            "reachable": True,
+            "endpoint": opts.endpoint,
+            "models_endpoint": models_endpoint,
+            "requested_model": opts.model,
+            "model_available": model_available,
+            "available_models": model_ids,
+        }
+
 
 def parse_llm_span_response(
     content: str,
@@ -279,3 +318,55 @@ def _extract_json(content: str) -> dict[str, Any] | None:
         except json.JSONDecodeError:
             return None
     return None
+
+
+def models_endpoint_from_chat_endpoint(endpoint: str) -> str:
+    parts = urlsplit(endpoint)
+    path = parts.path
+
+    replacements = (
+        ("/v1/chat/completions", "/v1/models"),
+        ("/api/v1/chat/completions", "/api/v1/models"),
+        ("/api/v1/chat", "/api/v1/models"),
+        ("/chat/completions", "/models"),
+        ("/completions", "/models"),
+    )
+    for src, dst in replacements:
+        if path.endswith(src):
+            path = path[: -len(src)] + dst
+            break
+    else:
+        if path.endswith("/"):
+            path = path + "models"
+        else:
+            path = path + "/models"
+
+    return urlunsplit((parts.scheme, parts.netloc, path, parts.query, parts.fragment))
+
+
+def extract_model_ids(payload: object) -> list[str]:
+    if isinstance(payload, dict):
+        if isinstance(payload.get("data"), list):
+            out = []
+            for item in payload["data"]:
+                if isinstance(item, dict):
+                    model_id = item.get("id")
+                    if isinstance(model_id, str):
+                        out.append(model_id)
+                elif isinstance(item, str):
+                    out.append(item)
+            return out
+
+        if isinstance(payload.get("models"), list):
+            out = []
+            for item in payload["models"]:
+                if isinstance(item, dict):
+                    model_id = item.get("id") or item.get("name")
+                    if isinstance(model_id, str):
+                        out.append(model_id)
+                elif isinstance(item, str):
+                    out.append(item)
+            return out
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, str)]
+    return []
